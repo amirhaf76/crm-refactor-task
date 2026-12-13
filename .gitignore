@@ -1,0 +1,29 @@
+# .NET Standard
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+publish/
+.vs/
+.idea/
+*.user
+*.sln.doc_user
+*.userosscache
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Build artifacts
+dist/
+build/
