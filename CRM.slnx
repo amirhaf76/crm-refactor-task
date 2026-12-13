@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CRM.Api/CRM.Api.csproj" />
+    <Project Path="src/CRM.Infrastructure/CRM.Infrastructure.csproj" />
+    <Project Path="src/CRM.Worker/CRM.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CRM.Tests.csproj" />
+  </Folder>
+</Solution>

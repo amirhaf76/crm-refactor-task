@@ -3,6 +3,7 @@ using CRM.Infrastructure.Data;
 using CRM.Infrastructure.Models;
 using System;
 using System.Threading.Tasks;
+using System.Linq;
 
 namespace CRM.Infrastructure.Services
 {
@@ -17,12 +18,9 @@ namespace CRM.Infrastructure.Services
 
         public async Task<bool> RegisterActivityAsync(string tenantId, string requestKey, string description)
         {
-            // Use a transaction to ensure all parts succeed or fail together
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
-                // 1. Insert or check for idempotency
-                // The database unique constraint (TenantId, RequestKey) will catch duplicates
                 var activity = new CrmActivity
                 {
                     TenantId = tenantId,
@@ -35,11 +33,6 @@ namespace CRM.Infrastructure.Services
                 _context.Activities.Add(activity);
                 await _context.SaveChangesAsync();
 
-                // 2. Update Contact's LastActivityAt
-                // Assuming a contact exists or we are updating a placeholder
-                // For this task, we'll assume we find a contact record associated with the tenant
-                // or use a simplified logic as per "not full implementation of business services"
-                // We'll look for a contact with the same TenantId.
                 var contact = await _context.Contacts
                     .FirstOrDefaultAsync(c => c.TenantId == tenantId);
                 
@@ -50,7 +43,6 @@ namespace CRM.Infrastructure.Services
                     await _context.SaveChangesAsync();
                 }
 
-                // 3. Insert into Outbox
                 var outboxEntry = new Outbox
                 {
                     CrmActivityId = activity.Id,
@@ -67,13 +59,15 @@ namespace CRM.Infrastructure.Services
                 await transaction.CommitAsync();
                 return true;
             }
-            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("unique") == true || 
-                                               ex.Message.Contains("Unique constraint"))
+            catch (DbUpdateException ex)
             {
-                // Idempotency check hit
                 await transaction.RollbackAsync();
-                // Return false to indicate a duplicate request was handled
-                return false;
+                // Check for unique constraint violation (SQLite or SQL Server)
+                if (ex.Message.Contains("UNIQUE") || ex.InnerException?.Message.Contains("UNIQUE") == true)
+                {
+                    return false;
+                }
+                throw;
             }
             catch (Exception)
             {
