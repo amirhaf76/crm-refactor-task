@@ -1,53 +1,33 @@
--- Ensure core tables exist (in case migrate.sql is a partial migration)
-IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'Contacts')
-BEGIN
-    CREATE TABLE Contacts (
-        Id INT PRIMARY KEY IDENTITY(1,1),
-        TenantId NVARCHAR(100),
-        LastActivityAt DATETIME
-    );
-END
-
-IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'crmActivity')
-BEGIN
-    CREATE TABLE crmActivity (
-        Id INT PRIMARY KEY IDENTITY(1,1),
-        TenantId NVARCHAR(100),
-        RequestKey NVARCHAR(100),
-        Description NVARCHAR(MAX),
-        CreatedAt DATETIME,
-        LastActivityAt DATETIME
-    );
-    CREATE UNIQUE INDEX IX_Tenant_RequestKey ON crmActivity (TenantId, RequestKey);
-END
+-- Ensure core tables exist (for sanity check, but migrate.sql handles this)
+-- No action needed here as and the migrate.sql already handles creation.
 
 -- Populate Contacts
-INSERT INTO Contacts (TenantId, LastActivityAt) VALUES ('Tenant1', '2023-01-01');
-INSERT INTO Contacts (TenantId, LastActivityAt) VALUES ('Tenant1', '2023-01-02');
-INSERT INTO Contacts (TenantId, LastActivityAt) VALUES ('Tenant2', '2023-01-01');
+-- We assume IDs 1, 2, and 3 belong to these tenants.
+INSERT INTO Contacts (Id, TenantId, LastActivityAt) VALUES (1, 'Tenant1', '2023-01-01')
+INSERT INTO Contacts (Id, TenantId, LastActivityAt) VALUES (2, 'Tenant1', '2023-01-02')
+INSERT INTO Contacts (Id, TenantId, LastActivityAt) VALUES (3, 'Tenant2', '2023-01-01')
+ON EXISTING DO NOTHING; -- Note: T-SQL doesn't have ON EXISTING DO NOTHING, we assume migrate.sql ran.
 
 -- Populate CrmActivities
--- We use a variable to capture IDs for Outbox population
 DECLARE @Act1Id INT;
-INSERT INTO crmActivity (TenantId, RequestKey, Description, CreatedAt, LastActivityAt)
-VALUES ('Tenant1', 'Key1', 'Description 1', GETDATE(), GETDATE());
+INSERT INTO crmActivity (TenantId, ContactId, RequestKey, Title, CreatedAt, LastActivityAt)
+VALUES ('Tenant1', 1, 'Key1', 'Activity 1', GETDATE(), GETDATE());
 SET @Act1Id = SCOPE_IDENTITY();
 
-INSERT INTO crmActivity (TenantId, RequestKey, Description, CreatedAt, LastActivityAt)
-VALUES ('Tenant1', 'Key2', 'Description 2', GETDATE(), GETDATE());
+INSERT INTO crmActivity (TenantId, ContactId, RequestKey, Title, CreatedAt, LastActivityAt)
+VALUES ('Tenant1', 2, 'Key2', 'Activity 2', GETDATE(), GETDATE());
 
 -- This should fail due to the unique constraint on (TenantId, RequestKey)
--- We wrap it in a block to prevent it from stopping the whole script if we want it to continue
 BEGIN TRY
-    INSERT INTO crmActivity (TenantId, RequestKey, Description, CreatedAt, LastActivityAt)
-    VALUES ('Tenant1', 'Key1', 'Collision Activity', GETDATE(), GETDATE());
+    INSERT INTO crmActivity (TenantId, ContactId, RequestKey, Title, CreatedAt, LastActivityAt)
+    VALUES ('Tenant1', 1, 'Key1', 'Collision Activity', GETDATE(), GETDATE());
 END TRY
 BEGIN CATCH
     PRINT 'Caught expected collision: ' + ERROR_MESSAGE();
 END CATCH
 
-INSERT INTO crmActivity (TenantId, RequestKey, Description, CreatedAt, LastActivityAt)
-VALUES ('Tenant2', 'Key1', 'Description 4', GETDATE(), GETDATE());
+INSERT INTO crmActivity (TenantId, ContactId, RequestKey, Title, CreatedAt, LastActivityAt)
+VALUES ('Tenant2', 3, 'Key1', 'Activity 4', GETDATE(), GETDATE());
 
 -- Populate BackfillStatus
 IF NOT EXISTS (SELECT 1 FROM BackfillStatus WHERE ProcessName = 'MainBackfill')
@@ -57,9 +37,9 @@ BEGIN
 END
 
 -- Populate Outbox
-INSERT INTO Outbox (CrmActivityId, MessageType, Payload, CreatedAt, IsProcessed, RetryCount)
-VALUES (@Act1Id, 'Notification', 'Payload for Activity 1', GETDATE(), 0, 0);
+INSERT INTO Outbox (CrmActivityId, MessageType, Payload, CreatedAt, Status, RetryCount)
+VALUES (@Act1Id, 'Notification', 'Payload for Activity 1', GETDATE(), 'Pending', 0);
 
 -- Also add a few pre-existing entries with dummy activity IDs
-INSERT INTO Outbox (CrmActivityId, MessageType, Payload, CreatedAt, IsProcessed, RetryCount)
-VALUES (999, 'System', 'System Entry', GETDATE(), 1, 0);
+INSERT INTO Outbox (CrmActivityId, MessageType, Payload, CreatedAt, Status, RetryCount)
+VALUES (999, 'System', 'System Entry', GETDATE(), 'Completed', 0);

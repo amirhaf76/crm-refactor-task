@@ -1,6 +1,7 @@
 -- 1. Create Schema (Idempotent)
 
-IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'Contacts')
+-- Create Contacts table
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[Contacts]'))
 BEGIN
     CREATE TABLE Contacts (
         Id INT PRIMARY KEY IDENTITY(1,1),
@@ -9,7 +10,8 @@ BEGIN
     );
 END
 
-IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'crmActivity')
+-- Create crmActivity table
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[crmActivity]'))
 BEGIN
     CREATE TABLE crmActivity (
         Id INT PRIMARY KEY IDENTITY(1,1),
@@ -22,7 +24,8 @@ BEGIN
     );
 END
 
-IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'Outbox')
+-- Create Outbox table
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[Outbox]'))
 BEGIN
     CREATE TABLE Outbox (
         Id INT PRIMARY KEY IDENTITY(1,1),
@@ -36,7 +39,8 @@ BEGIN
     );
 END
 
-IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'NotificationTracking')
+-- Create NotificationTracking table
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[NotificationTracking]'))
 BEGIN
     CREATE TABLE NotificationTracking (
         Id INT PRIMARY KEY IDENTITY(1,1),
@@ -48,8 +52,19 @@ BEGIN
     );
 END
 
+-- Create BackfillStatus table
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[BackfillStatus]'))
+BEGIN
+    CREATE TABLE BackfillStatus (
+        Id INT PRIMARY KEY IDENTITY(1,1),
+        ProcessName NVARCHAR(100) NOT NULL,
+        LastProcessedId INT NOT NULL,
+        LastUpdated DATETIME NOT NULL
+    );
+END
+
 -- 2. Add Unique Constraint for Idempotency
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Tenant_RequestKey' AND object_id = OBJECT_ID('crmActivity'))
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Tenant_RequestKey' AND object_id = OBJECT_ID(N'[dbo].[crmActivity]'))
 BEGIN
     CREATE UNIQUE INDEX IX_Tenant_RequestKey ON crmActivity (TenantId, RequestKey);
 END
