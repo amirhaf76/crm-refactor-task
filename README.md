@@ -1,85 +1,30 @@
-# CRM Activity & Notification System
-
-This project implements a robust, idempotent activity registration system with a transactional outbox for reliable notifications and webhooks.
-
-## Overview
-
-The system ensures that registering an activity, updating the contact's last activity timestamp, and queuing a notification occur as a single atomic operation. It prevents duplicate registrations using local idempotency and manages outbound communication asynchronously to protect the performance of the core CRM.
-
-## Architecture Highlights
-
-- **Idempotency**: Guaranteed via a Unique Constraint on `(TenantId, RequestKey)`.
-- **Transaction Integrity**: Unified transaction boundary for data consistency.
-- **Reliability**: At-least-once delivery via a Background Outbox Processor.
-- **Concurrency Safeguard**: Implements a "Lease" mechanism (Status and LockedUntil) to prevent multiple worker instances from processing the same message.
-- **Scalability**: Batch-based migration and backfill for millions of records.
-
-## Assumptions & Scope Boundaries
-
-To keep the solution minimal and defensible, the following assumptions were made:
-
-- **Broker Agnostic**: The `OutboxProcessor` is designed to be easily integrated with any message broker (RabbitMQ, Kafka, etc.). The core logic focuses on the *Outbox* pattern rather than a specific transport protocol.
-- **Contact Mapping**: The system assumes that a `Contact` record exists for every `TenantId` during the registration flow.
-- **Historical Data**: The backfill logic assumes that historical records in `crmActivity` are the primary source for populating the `NotificationTracking` and `Outbox` tables.
-- **Retry Policy**: A standard exponential backoff strategy is assumed for the `OutboxProcessor`.
-- **Non-Functional Requirements**: This implementation does not include advanced circuit breakers, AIMD algorithms, or complex canary deployments to maintain the "minimal and defensible" requirement.
-
-## Getting Started
-
-### Prerequisites
-
-- .NET 8 SDK
-- SQL Server
-
-### Configuration
-
-1. Copy `.env.example` to `.env` and update the `DB_CONNECTION_STRING`.
-2. The application will automatically load secrets from the `.env` file.
-
-### Running the Project
-
-1. **Migration**: Run the SQL script in `scripts/migrate.sql` against your database.
-2. **API**: Run `dotnet run --project src/CRM.Api`.
-3. **Worker**: Run `dotnet run --project src/CRM.Worker` in a separate terminal.
-
-### Backfill
-
-The backfill script can be executed manually using:
-
-- `scripts/backfill.sql` (Run iteratively or via a scheduled job).
-
-## Documentation
-
-- **Architecture**: See `ARCHITECTURE.md` for detailed design decisions and deployment order.
-- **Planning**: See `PLAN.md` for the implementation roadmap and status.
-
----
-
 # سیستم ثبت فعالیت و اعلان‌های CRM
 
-این پروژه یک سیستم ثبت فعالیت مستحکم و Idempotent (بدون تکرار) را با استفاده از الگوی Transactional Outbox برای ارسال قابل‌توانی اعلان‌ها و وب‌هوک‌ها پیاده‌سازی می‌کند.
+این پروژه یک سیستم ثبت فعالیت با قابلیت اطمینان بالا و جلوگیری از ثبت تکراری (Idempotency) را با استفاده از الگوی **Transactional Outbox** برای ارسال مطمئن اعلان‌ها و وب‌هوک‌ها پیاده‌سازی می‌کند.
 
 ## نمای کلی
 
-سیستم تضمین می‌کند که ثبت یک فعالیت، به‌روزرسانی زمان آخرین فعالیت مخاطب و قرار دادن اعلان در صف، همگی به عنوان یک عملیات اتمیک (Atomic) انجام شوند. این سیستم با استفاده از Idempotency محلی از ثبت تکراری جلوگیری کرده و از مدیریت ارتباطات خروجی به صورت ناهمگام (Asynchronous) برای محافظت از کارایی سیستم اصلی CRM استفاده می‌کند.
+سیستم تضمین می‌کند که ثبت یک فعالیت، به‌روزرسانی زمان آخرین فعالیت مخاطب و قرار دادن اعلان در صف ارسال، همگی به‌عنوان یک عملیات اتمیک (Atomic) انجام شوند.
+
+برای جلوگیری از ثبت تکراری، از مکانیزم Idempotency در سطح پایگاه داده استفاده شده است. همچنین، ارتباطات خروجی به‌صورت ناهمگام (Asynchronous) مدیریت می‌شوند تا از تأثیر آن‌ها بر عملکرد سیستم اصلی CRM جلوگیری شود.
 
 ## ویژگی‌های معماری
 
-- **Idempotency**: تضمین شده از طریق Unique Constraint در `(TenantId, RequestKey)`.
-- **یکپارچگی تراکنشی**: مرز تراکنشی واحد برای ثبات داده‌ها.
-- **قابلیت اطمینان**: تحویل حداقل یک‌بار (At-least-once) از طریق پردازش‌گر Outbox در پس‌زمینه.
-- **محافظت از همزمانی**: اجرای مکانیزم "Lease" (وضعیت و LockedUntil) برای جلوگیری از پردازش همزمان یک پیام توسط چندین نمونه Worker.
-- **مقیاس‌پذیری**: مهاجرت (Migration) و پر کردن داده‌ها (Backfill) مبتنی بر دسته‌بندی (Batching) برای میلیون‌ها رکورد.
+- **جلوگیری از ثبت تکراری (Idempotency):** با استفاده از یک محدودیت یکتایی (Unique Constraint) روی ترکیب `(TenantId, RequestKey)` تضمین می‌شود.
+- **یکپارچگی تراکنش‌ها (Transaction Integrity):** تمام عملیات مرتبط در یک محدوده تراکنشی واحد انجام می‌شوند تا از سازگاری داده‌ها اطمینان حاصل شود.
+- **قابلیت اطمینان در ارسال (Reliability):** پردازش اعلان‌ها با استفاده از یک پردازش‌گر پس‌زمینه (Background Outbox Processor) و با تضمین تحویل حداقل یک‌بار (At-least-once Delivery) انجام می‌شود.
+- **جلوگیری از پردازش هم‌زمان (Concurrency Safeguard):** از مکانیزم Lease مبتنی بر وضعیت پیام (Status) و زمان انقضای قفل (LockedUntil) استفاده می‌شود تا چندین نمونه از Worker یک پیام را به‌طور هم‌زمان پردازش نکنند.
+- **مقیاس‌پذیری (Scalability):** عملیات مهاجرت و تکمیل داده‌های تاریخی (Migration & Backfill) با استفاده از پردازش دسته‌ای (Batch Processing) و با هدف پشتیبانی از میلیون‌ها رکورد طراحی شده‌اند.
 
-## پیش‌فرض‌ها و مرزهای محدوده
+## پیش‌فرض‌ها و محدوده پیاده‌سازی
 
-برای حفظ راهکاری حداقلی و قابل دفاع، پیش‌فرض‌های زیر در نظر گرفته شده است:
+برای حفظ سادگی راهکار و امکان دفاع فنی از تصمیمات معماری، پیش‌فرض‌ها و محدودیت‌های زیر در نظر گرفته شده‌اند:
 
-- **مستقل از Broker**: پردازش‌گر `OutboxProcessor` به گونه‌ای طراحی شده است که به راحتی با هر Broker پیام‌رسانی (مانند RabbitMQ، Kafka و غیره) ادغام شود. منطق اصلی بر روی الگوی Outbox تمرکز دارد.
-- **نگاشت مخاطبین**: سیستم فرض می‌کند که در هنگام ثبت، رکورد `Contact` برای هر `TenantId` وجود دارد.
-- **داده‌های تاریخی**: منطق Backfill فرض می‌کند که رکوردهای تاریخی در `crmActivity` منبع اصلی برای پر کردن جداول `NotificationTracking` و `Outbox` هستند.
-- **سیاست تلاش مجدد**: یک استراتژی Backoff نمایی استاندارد برای `OutboxProcessor` فرض شده است.
-- **نیازمندی‌های غیرعملیاتی**: این پیاده‌سازی شامل موارد پیشرفته‌ای مانند Circuit Breakers، الگوریتم‌های AIMD یا استقرارهای Canary پیچیده نمی‌شود تا از "حداقلی بودن و قابل دفاع بودن" راهکار حفظ شود.
+- **عدم وابستگی به نوع پیام‌رسان (Broker Agnostic):** پردازش‌گر `OutboxProcessor` به‌گونه‌ای طراحی شده است که قابلیت اتصال به پیام‌رسان‌های مختلف مانند RabbitMQ و Kafka را داشته باشد. تمرکز پیاده‌سازی فعلی بر الگوی Outbox است و به پروتکل انتقال پیام خاصی وابسته نیست.
+- **وجود مخاطب (Contact Mapping):** فرض بر این است که هنگام ثبت فعالیت، رکورد مربوط به `Contact` برای هر `TenantId` از قبل در سیستم وجود دارد.
+- **داده‌های تاریخی (Historical Data):** در فرایند Backfill، فرض بر این است که رکوردهای تاریخی موجود در جدول `crmActivity` منبع اصلی اطلاعات برای تکمیل جداول `NotificationTracking` و `Outbox` هستند.
+- **سیاست تلاش مجدد (Retry Policy):** برای مدیریت خطاهای موقت در `OutboxProcessor`، استفاده از یک استراتژی استاندارد تأخیر افزایشی نمایی (Exponential Backoff) در نظر گرفته شده است.
+- **محدوده نیازمندی‌های غیرعملیاتی (Non-Functional Requirements):** برای حفظ سادگی و قابل دفاع بودن راهکار، قابلیت‌های پیشرفته‌ای مانند Circuit Breaker، الگوریتم‌های AIMD و استقرارهای پیچیده Canary در محدوده این پیاده‌سازی قرار نگرفته‌اند.
 
 ## شروع کار
 
@@ -90,22 +35,33 @@ The backfill script can be executed manually using:
 
 ### پیکربندی
 
-1. فایل `.env.example` را به `.env` کپی کرده و `DB_CONNECTION_STRING` را بروزرسانی کنید.
-2. اپلیکیشن به‌طور خودکار از فایل `.env` مقادیر امنیتی را بارگذاری می‌کند.
+۱. فایل `.env.example` را به `.env` کپی کرده و مقدار `DB_CONNECTION_STRING` را متناسب با تنظیمات پایگاه داده خود تغییر دهید.
+
+۲. برنامه به‌صورت خودکار مقادیر موردنیاز را از فایل `.env` بارگذاری می‌کند.
 
 ### اجرای پروژه
 
-1. **مهاجرت (Migration)**: اسکریپت SQL موجود در `scripts/migrate.sql` را در پایگاه داده خود اجرا کنید.
-2. **API**: دستور `dotnet run --project src/CRM.Api` را اجرا کنید.
-3. **Worker**: دستور `dotnet run --project src/CRM.Worker` را در یک ترمینال جداگانه اجرا کنید.
+۱. **اجرای Migration:** اسکریپت SQL موجود در مسیر `scripts/migrate.sql` را روی پایگاه داده موردنظر اجرا کنید.
 
-### پر کردن داده‌ها (Backfill)
+۲. **اجرای API:** دستور زیر را اجرا کنید:
 
-اسکریپت Backfill را می‌توان به صورت دستی با استفاده از موارد زیر اجرا کرد:
+```bash
+dotnet run --project src/CRM.Api
+```
 
-- `scripts/backfill.sql` (به صورت تکرار‌شونده یا از طریق یک Job زمان‌بندی شده).
+۳. **اجرای Worker:** در یک ترمینال جداگانه، دستور زیر را اجرا کنید:
+
+```bash
+dotnet run --project src/CRM.Worker
+```
+
+### تکمیل داده‌های تاریخی (Backfill)
+
+برای تکمیل داده‌های تاریخی، می‌توانید اسکریپت زیر را به‌صورت دستی و در چند مرحله اجرا کنید یا اجرای آن را به یک Job زمان‌بندی‌شده بسپارید:
+
+- `scripts/backfill.sql`
 
 ## مستندات
 
-- **معماری**: برای تصمیمات طراحی دقیق و ترتیب استقرار، به فایل `ARCHITECTURE.md` مراجعه کنید.
-- **برنامه‌ریزی**: برای نقشه‌راه اجرا و وضعیت پروژه، به فایل `PLAN.md` مراجعه کنید.
+- **مستند معماری:** برای آشنایی با تصمیمات طراحی، جزئیات معماری و ترتیب استقرار اجزای سیستم، به فایل `ARCHITECTURE.md` مراجعه کنید.
+- **برنامه اجرایی:** برای مشاهده مراحل پیاده‌سازی، نقشه راه و وضعیت پیشرفت پروژه، به فایل `PLAN.md` مراجعه کنید.
