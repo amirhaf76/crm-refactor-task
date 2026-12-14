@@ -1,61 +1,46 @@
-# Architecture Document
+# سند معماری سیستم
 
-## 1. Responsibilities
+## ۱. مسئولیت‌ها
 
-### CRM (Core System)
+### CRM (سیستم اصلی)
 
-- **Owner of Truth**: Owns primary activity data, tenant settings, and business rules.
-- **Idempotency Engine**: Responsible for identifying and rejecting duplicate requests based on `RequestKey`.
-- **Outbox Entry**: Collects the intent to notify/webhook via the transactional Outbox.
+- **مالکیت داده‌های اصلی (Owner of Truth):** مسئول نگهداری داده‌های اصلی فعالیت‌ها، تنظیمات مستأجران (Tenant Settings) و قوانین کسب‌وکار (Business Rules) است.
+- **مدیریت جلوگیری از ثبت تکراری (Idempotency Engine):** مسئول شناسایی و رد درخواست‌های تکراری بر اساس `RequestKey` است.
+- **ثبت درخواست ارسال در Outbox (Outbox Entry):** قصد ارسال اعلان یا وب‌هوک را از طریق الگوی Transactional Outbox ثبت می‌کند.
 
-### Infrastructure / Notification Layer
+### لایه زیرساخت و اعلان‌ها (Infrastructure / Notification Layer)
 
-- **Independent Delivery**: Decoupled from the CRM's request-response cycle.
-- **Retry Logic**: Handles network failures and broker unavailability.
-- **Status Tracking**: Maintains the progress of outbound messages independent of the activity record.
-- **Concurrency Safeguard**: Uses a "Lease" mechanism (Status and LockedUntil) to prevent multiple worker instances from processing the same message.
+- **ارسال مستقل (Independent Delivery):** فرایند ارسال پیام‌ها مستقل از چرخه دریافت و پاسخ‌گویی CRM انجام می‌شود.
+- **مدیریت تلاش مجدد (Retry Logic):** مسئول مدیریت خطاهای شبکه و در دسترس نبودن پیام‌رسان (Message Broker) است.
+- **پیگیری وضعیت ارسال (Status Tracking):** وضعیت و میزان پیشرفت ارسال پیام‌های خروجی را مستقل از رکورد فعالیت نگهداری می‌کند.
+- **جلوگیری از پردازش هم‌زمان (Concurrency Safeguard):** از مکانیزم Lease مبتنی بر وضعیت پیام (Status) و زمان انقضای قفل (LockedUntil) استفاده می‌کند تا چندین نمونه از Worker یک پیام را به‌طور هم‌زمان پردازش نکنند.
 
-## 2. Service Communication
+## ۲. نحوه ارتباط سرویس‌ها
 
-- **Decision**: **Asynchronous** via Transactional Outbox.
-- **Reliability**: When either the message broker or the destination service is unavailable:
-  - The message remains in the `Outbox` table.
-  - The Background Worker implements an exponential backoff strategy to retry delivery.
-  - This prevents CRM performance degradation or transaction failure due to external dependencies.
+- **تصمیم معماری:** ارتباط به‌صورت ناهمگام (Asynchronous) و با استفاده از الگوی Transactional Outbox انجام می‌شود.
+- **قابلیت اطمینان (Reliability):** در صورت در دسترس نبودن پیام‌رسان یا سرویس مقصد:
+  - پیام در جدول `Outbox` باقی می‌ماند و از بین نمی‌رود.
+  - پردازش‌گر پس‌زمینه (Background Worker) با استفاده از استراتژی تأخیر افزایشی نمایی (Exponential Backoff)، ارسال پیام را مجدداً تلاش می‌کند.
+  - این رویکرد مانع از کاهش عملکرد CRM یا شکست تراکنش‌های آن به دلیل وابستگی به سرویس‌های خارجی می‌شود.
 
-## 3. Deployment Order & Migration Strategy
+## ۳. ترتیب استقرار و راهبرد مهاجرت داده‌ها
 
-To maintain data consistency and ensure a smooth transition, the following sequence is mandated:
+برای حفظ سازگاری داده‌ها و اطمینان از انتقال بدون اختلال، اجرای مراحل زیر به ترتیب الزامی است:
 
-1. **Schema Migration**: Execute the SQL migration first. This prepares `Outbox` and `NotificationTracking` tables for both new and incoming data.
-2. **Code Deployment**: Deploy the new CRM code. From this point forward, every new registration will be processed with transactional integrity, and outbox entries will be created automatically for new records.
-3. **Historical Backfill**: Run the backfill script. Because the live code is now handling all *new* data correctly, the backfill can safely populate the status and tracking tables for historical records without conflicting with the live production flow.
+۱. **مهاجرت ساختار پایگاه داده (Schema Migration):** ابتدا اسکریپت مهاجرت SQL را اجرا کنید. این مرحله جداول `Outbox` و `NotificationTracking` را برای ثبت و مدیریت داده‌های جدید و همچنین داده‌های تاریخی آماده می‌کند.
 
-## 4. Error Recovery & Metrics
+۲. **استقرار نسخه جدید کد (Code Deployment):** نسخه جدید کد CRM را مستقر کنید. از این مرحله به بعد، تمام درخواست‌های جدید برای ثبت فعالیت با رعایت یکپارچگی تراکنشی پردازش می‌شوند و رکوردهای مربوط به Outbox نیز به‌صورت خودکار برای آن‌ها ایجاد خواهند شد.
 
-- **Recovery Mechanisms**:
-  - **Exponential Backoff**: Retries for outbound messages.
-  - **Dead Letter Queue (DLQ)**: Messages that fail after $X$ retries are moved to a DLQ for manual intervention.
-- **Metrics**:
-  - `Outbox_Size`: Current depth of the outbox queue.
-  - `Processing_Latency`: Time from `Outbox` creation to successful delivery.
-  - `Error_Rate`: Percentage of outbound messages reaching the DLQ.
-  - `Backfill_Progress`: Percentage of historical data successfully migrated.
+۳. **تکمیل داده‌های تاریخی (Historical Backfill):** اسکریپت Backfill را اجرا کنید. از آنجا که نسخه جدید سیستم در حال حاضر تمام داده‌های جدید را به‌درستی مدیریت می‌کند، می‌توان با اطمینان اطلاعات مربوط به وضعیت و پیگیری ارسال را برای رکوردهای تاریخی تکمیل کرد؛ بدون اینکه این عملیات با جریان پردازش زنده سیستم در محیط عملیاتی (Production) تداخل داشته باشد.
 
-## ۵. خلاصه‌ی معماری (Persian Summary)
+## ۴. بازیابی از خطا و شاخص‌های پایش
 
-**چه مسئولیت هایی را در CRMنگه می دارید و چه بخش هایی را مستقل می کنید؟ چرا؟**
-مسئولیت‌های CRM شامل حفظ منطق تجاری اصلی (ثبت فعالیت + به‌روزرسانی مخاطب) و یکپارگی تراکنشی (Transactional Integrity) در یک واحد است. ارسال نوتیفیکیشن‌ها و وب‌هوک‌ها از چرخه اصلی API جدا شده‌اند. علت این جداسازی، تضمین کارایی و پایداری سیستم CRM در برابر تأخیر یا قطعی سرویس‌های خارجی است تا عملیات اصلی با شکست مواجه نشود.
+- **سازوکارهای بازیابی (Recovery Mechanisms):**
+  - **تأخیر افزایشی نمایی (Exponential Backoff):** برای زمان‌بندی تلاش‌های مجدد جهت ارسال پیام‌های خروجی استفاده می‌شود.
+  - **صف پیام‌های ناموفق (Dead Letter Queue - DLQ):** پیام‌هایی که پس از تعداد مشخصی تلاش مجدد (X بار) همچنان با شکست مواجه می‌شوند، به صف DLQ منتقل می‌شوند تا امکان بررسی و رسیدگی دستی به آن‌ها وجود داشته باشد.
 
-**ارتباط سرویس ها را Syncیا Asyncطراحی می کنید؟ در صورت قطع سرویس مقصد یا Brokerچه اتفاقی می افتد؟**
-ارتباط برای اثرات جانبی (Side Effects) به صورت ناهم‌زمان (Async) با استفاده از الگوی Transactional Outbox طراحی شده است. در صورت قطع سرویس مقصد یا Broker، پیام‌ها در جدول Outbox ذخیره شده و توسط Worker با مکانیزم Retry (با تقلب بازگشتِ نمایی یا Exponential Backoff) تا زمان رفع قطعی یا زمان تعیین شده مجدداً ارسال می‌شوند. این کار باعث جلوگیری از از دست رفتن پیام‌ها و حفظ سرعت سیستم می‌شود.
-
-**اگر نسخه قدیم و جدید همزمان اجرا شوند ،ترتیب Deploy، Migrationو Backfillچگونه است تا داده ها ناسوگار نشوند؟**
-برای جلوگیری از ناسازگاری داده‌ها، ترتیب اجرا به این صورت است:
-۱. مهاجرت دیتابیس (Schema Migration): تهیه جداول یا ستون‌های جدید بدون حذف ساختارهای قدیمی.
-۲. استقرار کد جدید (Code Deployment): استقرار کدی که با هر دو ساختار (قدیمی و جدید) سازگار است.
-۳. اجرای Backfill: پر کردن داده‌های قدیمی در ساختار جدید.
-با این ترتیب، داده‌های جدید توسط کد صحیح پردازش می‌شوند و داده‌های قدیمی به آرامی منتقل می‌شوند.
-
-**برای بازیابی خطاها و بررسی صحت مهاجرت چه مکانیزم و شاخص هایی در نظر می گیرید؟**
-برای بازیابی خطاها از مکانیزم State Tracking در جدول BackfillStatus (برای ادامه اجرای ناقص) و RetryCount در جدول Outbox (برای ارسال مجدد پیام‌ها) استفاده می‌شود. شاخص‌های کلیدی شامل نرخ موفقیت ارسال، تأخیر پردازش Outbox (Lag)، و درصد پیشرفت Backfill هستند.
+- **شاخص‌های پایش (Metrics):**
+  - `Outbox_Size`: تعداد پیام‌های در انتظار پردازش در جدول Outbox در هر لحظه.
+  - `Processing_Latency`: مدت‌زمان بین ایجاد رکورد در Outbox و ارسال موفق پیام.
+  - `Error_Rate`: درصد پیام‌های خروجی که در نهایت به صف DLQ منتقل می‌شوند.
+  - `Backfill_Progress`: درصد داده‌های تاریخی که فرایند مهاجرت و تکمیل آن‌ها با موفقیت انجام شده است.
