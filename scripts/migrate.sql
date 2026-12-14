@@ -1,14 +1,38 @@
 -- 1. Create Schema (Idempotent)
+
+IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'Contacts')
+BEGIN
+    CREATE TABLE Contacts (
+        Id INT PRIMARY KEY IDENTITY(1,1),
+        TenantId NVARCHAR(50) NOT NULL,
+        LastActivityAt DATETIME NULL
+    );
+END
+
+IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'crmActivity')
+BEGIN
+    CREATE TABLE crmActivity (
+        Id INT PRIMARY KEY IDENTITY(1,1),
+        TenantId NVARCHAR(50) NOT NULL,
+        ContactId INT NOT NULL,
+        RequestKey NVARCHAR(100) NOT NULL,
+        Title NVARCHAR(200) NOT NULL,
+        CreatedAt DATETIME NOT NULL,
+        LastActivityAt DATETIME NULL
+    );
+END
+
 IF NOT EXISTS (SELECT * FROM sys.types WHERE name = 'Outbox')
 BEGIN
     CREATE TABLE Outbox (
         Id INT PRIMARY KEY IDENTITY(1,1),
-        CrmActivityId INT NOT NULL,
+        CrmActivityId INT NOT NULL UNIQUE,
         MessageType NVARCHAR(50) NOT NULL,
         Payload NVARCHAR(MAX) NOT NULL,
         CreatedAt DATETIME NOT NULL,
-        IsProcessed BIT NOT NULL DEFAULT 0,
-        RetryCount INT NOT NULL DEFAULT 0
+        Status NVARCHAR(50) NOT NULL DEFAULT 'Pending',
+        RetryCount INT NOT NULL DEFAULT 0,
+        LockedUntil DATETIME NULL
     );
 END
 

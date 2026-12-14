@@ -16,7 +16,7 @@ namespace CRM.Infrastructure.Services
             _context = context;
         }
 
-        public async Task<bool> RegisterActivityAsync(string tenantId, string requestKey, string description)
+        public async Task<bool> RegisterActivityAsync(string tenantId, int contactId, string requestKey, string title)
         {
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
@@ -24,17 +24,18 @@ namespace CRM.Infrastructure.Services
                 var activity = new CrmActivity
                 {
                     TenantId = tenantId,
+                    ContactId = contactId,
                     RequestKey = requestKey,
-                    Description = description,
+                    Title = title,
                     CreatedAt = DateTime.UtcNow,
                     LastActivityAt = DateTime.UtcNow
                 };
-
+    
                 _context.Activities.Add(activity);
                 await _context.SaveChangesAsync();
-
+    
                 var contact = await _context.Contacts
-                    .FirstOrDefaultAsync(c => c.TenantId == tenantId);
+                    .FirstOrDefaultAsync(c => c.Id == contactId);
                 
                 if (contact != null)
                 {
@@ -42,20 +43,20 @@ namespace CRM.Infrastructure.Services
                     _context.Contacts.Update(contact);
                     await _context.SaveChangesAsync();
                 }
-
+    
                 var outboxEntry = new Outbox
                 {
                     CrmActivityId = activity.Id,
                     MessageType = "ActivityRegistered",
                     Payload = $"Activity {activity.Id} registered for {requestKey}",
                     CreatedAt = DateTime.UtcNow,
-                    IsProcessed = false,
+                    Status = "Pending",
                     RetryCount = 0
                 };
-
+    
                 _context.Outbox.Add(outboxEntry);
                 await _context.SaveChangesAsync();
-
+    
                 await transaction.CommitAsync();
                 return true;
             }

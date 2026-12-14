@@ -11,6 +11,7 @@ namespace CRM.Infrastructure.Data
         public DbSet<Outbox> Outbox { get; set; }
         public DbSet<NotificationTracking> NotificationTracking { get; set; }
         public DbSet<Contact> Contacts { get; set; }
+        public DbSet<BackfillStatus> BackfillStatus { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

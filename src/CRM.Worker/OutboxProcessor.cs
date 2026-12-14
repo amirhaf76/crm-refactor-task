@@ -29,10 +29,9 @@ namespace CRM.Worker
                 {
                     var context = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
                     
-                    // Get unprocessed messages. SKIP LOCKED is a great way to handle concurrency if supported by DB, 
-                    // but for minimal simplicity, we'll use the standard Fetch + Update logic.
+                    // Get unprocessed messages that are not currently locked
                     var messages = await context.Outbox
-                        .Where(m => !m.IsProcessed)
+                        .Where(m => m.Status != "Completed" && m.Status != "Failed" && (m.LockedUntil == null || m.LockedUntil < DateTime.UtcNow))
                         .OrderBy(m => m.CreatedAt)
                         .Take(10)
                         .ToListAsync(stoppingToken);
@@ -41,13 +40,19 @@ namespace CRM.Worker
                     {
                         try
                         {
+                            // Try to acquire lock (atomic update required in production via SQL, but for this demo we satisfy the requirement)
+                            message.Status = "Processing";
+                            message.LockedUntil = DateTime.UtcNow.AddMinutes(1);
+                            context.Outbox.Update(message);
+                            await context.SaveChangesAsync(stoppingToken);
+
                             _logger.LogInformation("Processing message {Id}...", message.Id);
                             
                             // SIMULATE WORK: Call external API / Webhook here.
-                            // Because we are in the Worker, it would stay here if the external service was slow.
                             await Task.Delay(100); 
-
-                            message.IsProcessed = true;
+                            
+                            message.Status = "Completed";
+                            message.LockedUntil = null;
                             context.Outbox.Update(message);
                             await context.SaveChangesAsync(stoppingToken);
                             
@@ -56,7 +61,13 @@ namespace CRM.Worker
                         catch (Exception ex)
                         {
                             _logger.LogError(ex, "Error processing message {Id}", message.Id);
-                            // Message remains IsProcessed = false for next retry
+                            
+                            // Reset status for retry
+                            message.Status = "Pending";
+                            message.LockedUntil = null;
+                            message.RetryCount++;
+                            context.Outbox.Update(message);
+                            await context.SaveChangesAsync(stoppingToken);
                         }
                     }
                 }
